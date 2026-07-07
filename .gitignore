@@ -12,7 +12,7 @@ override.tf.json
 *_override.tf.json
 .terraformrc
 terraform.rc
-.terraform.lock.hcl
+# NOTE: .terraform.lock.hcl is intentionally NOT ignored — commit it to pin provider versions.
 
 # Credentials — NEVER commit
 *.pem
