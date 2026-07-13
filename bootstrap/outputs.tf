@@ -2,16 +2,16 @@
 # After `terraform apply`, run `terraform output` to see them again.
 
 output "state_bucket" {
-  description = "S3 bucket name → use as backend 'bucket' in envs/*."
-  value       = aws_s3_bucket.state.id
+  description = "GCS bucket name → use as backend 'bucket' in envs/*."
+  value       = google_storage_bucket.state.name
 }
 
-output "lock_table" {
-  description = "DynamoDB table name → use as backend 'dynamodb_table' in envs/*."
-  value       = aws_dynamodb_table.lock.name
+output "project_id" {
+  description = "GCP project ID that owns the state bucket."
+  value       = var.project_id
 }
 
 output "region" {
-  description = "Region → use as backend 'region' in envs/*."
+  description = "Region → used for the bucket and as the default for envs/*."
   value       = var.region
 }

@@ -1,11 +1,16 @@
 variable "project" {
-  description = "Project name. Prefixes the created resources."
+  description = "Short name. Prefixes the created resources (bucket, labels)."
   type        = string
-  default     = "aws-reliable-platform"
+  default     = "reliable-platform"
+}
+
+variable "project_id" {
+  description = "GCP project ID that will own the state bucket. Must be an existing project you can create resources in."
+  type        = string
 }
 
 variable "region" {
-  description = "AWS region where the state backend lives."
+  description = "GCP region where the state bucket lives."
   type        = string
-  default     = "us-east-1"
+  default     = "us-central1"
 }

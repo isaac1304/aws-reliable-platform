@@ -1,71 +1,53 @@
-provider "aws" {
-  region = var.region
+provider "google" {
+  project = var.project_id
+  region  = var.region
 }
-
-# Current AWS account ID — used to make the bucket name globally unique
-# (S3 bucket names must be unique across ALL of AWS, not just your account).
-data "aws_caller_identity" "current" {}
 
 locals {
-  bucket_name = "${var.project}-tfstate-${data.aws_caller_identity.current.account_id}"
-  table_name  = "${var.project}-tflock"
+  # GCS bucket names must be globally unique. The GCP project ID is already
+  # globally unique, so suffixing with it guarantees a unique bucket name.
+  bucket_name = "${var.project}-tfstate-${var.project_id}"
 
-  tags = {
-    Project   = var.project
-    ManagedBy = "terraform"
-    Component = "bootstrap"
+  labels = {
+    project    = var.project
+    managed_by = "terraform"
+    component  = "bootstrap"
   }
 }
 
 # ---------------------------------------------------------------------------
-# S3 bucket: stores the Terraform state files for every environment.
+# GCS bucket: stores the Terraform state files for every environment.
+#
+# Unlike AWS (S3 for storage + a DynamoDB table for locking), the GCS backend
+# locks state NATIVELY — no separate lock table is needed. That's the main
+# simplification of the GCP setup vs the original AWS design.
 # ---------------------------------------------------------------------------
-resource "aws_s3_bucket" "state" {
-  bucket = local.bucket_name
-  tags   = local.tags
-}
+resource "google_storage_bucket" "state" {
+  name     = local.bucket_name
+  location = var.region
+  labels   = local.labels
 
-# Keep every version of the state → recover from a bad apply or deletion.
-resource "aws_s3_bucket_versioning" "state" {
-  bucket = aws_s3_bucket.state.id
-  versioning_configuration {
-    status = "Enabled"
+  # Keep every version of the state → recover from a bad apply or deletion.
+  versioning {
+    enabled = true
   }
-}
 
-# State can contain secrets, so encrypt it at rest.
-resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
-  bucket = aws_s3_bucket.state.id
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+  # State can contain secrets → make it impossible to expose publicly and
+  # force IAM-only access (no per-object ACLs).
+  public_access_prevention    = "enforced"
+  uniform_bucket_level_access = true
+
+  # Refuse to let `terraform destroy` wipe the state bucket by accident.
+  force_destroy = false
+
+  # Bound the cost of versioning: drop state versions once there are many
+  # newer ones. State files are tiny, but this keeps the bucket tidy.
+  lifecycle_rule {
+    condition {
+      num_newer_versions = 20
+    }
+    action {
+      type = "Delete"
     }
   }
-}
-
-# State must never be publicly reachable.
-resource "aws_s3_bucket_public_access_block" "state" {
-  bucket                  = aws_s3_bucket.state.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-# ---------------------------------------------------------------------------
-# DynamoDB table: the state LOCK.
-# Stops two people (or two pipelines) from running `apply` at the same time
-# and corrupting the shared state. PAY_PER_REQUEST = pay only per lock op.
-# ---------------------------------------------------------------------------
-resource "aws_dynamodb_table" "lock" {
-  name         = local.table_name
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "LockID"
-
-  attribute {
-    name = "LockID"
-    type = "S"
-  }
-
-  tags = local.tags
 }
